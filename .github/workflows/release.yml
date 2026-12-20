@@ -13,12 +13,13 @@ jobs:
   build:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      # Pinned to immutable commits so a moved tag cannot change what runs with contents: write
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build pkg
         run: ./scripts/build.sh
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: build/*.pkg
       # Only the latest version stays downloadable
@@ -28,8 +29,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           gh release list --limit 100 --json tagName --jq '.[].tagName' |
-          while read -r tag; do
+          while IFS= read -r tag; do
             if [ "$tag" != "$GITHUB_REF_NAME" ]; then
               gh release delete "$tag" --yes --cleanup-tag
             fi

@@ -176,12 +176,14 @@ class TBTimer: ObservableObject {
         TBStats.shared.end()
         cancelTimer()
         finishTime = nil
+        // Leave the previous round before optionally starting the next one.
+        // Otherwise an auto-restart from a paused round would keep the old totalTime.
+        state = .idle
         player.playAlert()
         let l10n = L10n.shared
         if autoRestart {
             startWork(seconds: clampedWorkSeconds)
         } else {
-            state = .idle
             TBStatusItem.shared.setIcon(working: false)
             updateTimeLeft()
         }

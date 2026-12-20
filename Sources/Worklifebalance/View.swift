@@ -156,12 +156,17 @@ private struct SettingsPage: View {
 
     private let workLengthRange = 1 ... 120
 
-    /// Typed values are clamped to the allowed range
+    /// Typed and stepped values go through the timer so a running or paused round stays in sync
     private var workLength: Binding<Int> {
         Binding(
             get: { timer.workIntervalLength },
-            set: { timer.workIntervalLength = min(max($0, workLengthRange.lowerBound),
-                                                  workLengthRange.upperBound) }
+            set: { newValue in
+                let minutes = min(max(newValue, workLengthRange.lowerBound), workLengthRange.upperBound)
+                // Committing an unchanged field must not restart a running round
+                if minutes != timer.workIntervalLength {
+                    timer.setWorkLength(minutes: minutes)
+                }
+            }
         )
     }
 
@@ -185,7 +190,7 @@ private struct SettingsPage: View {
                     .multilineTextAlignment(.trailing)
                     .frame(width: 44)
                 Text(l10n.t("timer.minUnit")).foregroundColor(.secondary)
-                Stepper("", value: $timer.workIntervalLength, in: workLengthRange)
+                Stepper("", value: workLength, in: workLengthRange)
                     .labelsHidden()
             }
             SettingsRow(title: l10n.t("timer.autoRestart"), divider: false) {
