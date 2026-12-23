@@ -293,7 +293,7 @@ class HotKeyCenter: ObservableObject {
             if status == noErr, let ref = ref {
                 refs[action] = ref
             } else {
-                print("cannot register hotkey \(key.displayString): \(status)")
+                appLog.error("Cannot register hotkey \(key.displayString, privacy: .public): \(status)")
             }
         }
     }
@@ -303,27 +303,42 @@ struct HotKeyRecorder: View {
     let action: HotKeyAction
     @ObservedObject private var center = HotKeyCenter.shared
     @ObservedObject private var l10n = L10n.shared
+    @StateObject private var hover = HoverState()
 
     private var isRecording: Bool { center.recordingAction == action }
+    private var canClear: Bool { center.hotKeys[action] != nil && !isRecording }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             Button {
                 isRecording ? center.stopRecording() : center.startRecording(action)
             } label: {
                 Text(label)
                     .font(.system(.body).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .foregroundColor(isRecording ? .accentColor : .primary)
-                    .frame(width: 92)
+                    .frame(width: 94, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                            .fill(isRecording ? Color.accentColor.opacity(0.16)
+                                  : (hover.isHovered ? Theme.controlHoverFill : Theme.controlFill))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
             }
-            if center.hotKeys[action] != nil, !isRecording {
-                Button {
-                    center.set(nil, for: action)
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle(pressedOpacity: 0.85))
+            .onHover { hover.isHovered = $0 }
+            .animation(.easeOut(duration: Theme.Duration.hover), value: hover.isHovered)
+            .accessibilityLabel(Text("\(l10n.t(action.titleKey)), \(label)"))
+            // The slot is always reserved so every shortcut chip keeps the same column
+            IconButton(systemName: "xmark.circle.fill", label: l10n.t("shortcut.clear"),
+                       size: 18, iconSize: 12, weight: .regular, tint: .secondary, hoverTint: .primary) {
+                center.set(nil, for: action)
             }
+            .opacity(canClear ? 1 : 0)
+            .disabled(!canClear)
+            .allowsHitTesting(canClear)
+            .accessibilityHidden(!canClear)
         }
         .onDisappear {
             if isRecording { center.stopRecording() }

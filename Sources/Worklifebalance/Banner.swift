@@ -12,6 +12,8 @@ private class BannerModel: ObservableObject {
     @Published var title = ""
     @Published var body = ""
     @Published var startNext: (() -> Void)?
+    /// The close button appears while the pointer is over the banner, like system notifications
+    @Published var hovered = false
 }
 
 private class BannerPanel: NSPanel {
@@ -39,17 +41,35 @@ private class HoverTrackingView: NSView {
     override func mouseExited(with _: NSEvent) { onHover?(false) }
 }
 
-/// Stays red even though the banner never becomes the active window
-private struct RedPillButtonStyle: ButtonStyle {
+/// Primary pill button that stays readable even though the banner never becomes the active window
+private struct PillButton: View {
+    let title: String
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Theme.alertRed.opacity(hover.isHovered ? 0.88 : 1)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PillPressStyle())
+        .onHover { hover.isHovered = $0 }
+        .animation(.easeOut(duration: Theme.Duration.hover), value: hover.isHovered)
+    }
+}
+
+private struct PillPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(tomato))
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.65), value: configuration.isPressed)
     }
 }
 
@@ -72,14 +92,14 @@ private struct BannerView: View {
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let startNext = model.startNext {
-                    Button(l10n.t("notify.startNext")) {
+                    PillButton(title: l10n.t("notify.startNext")) {
                         startNext()
                         dismiss()
                     }
-                    .buttonStyle(RedPillButtonStyle())
                 }
             }
             .padding(.horizontal, 14)
@@ -88,14 +108,20 @@ private struct BannerView: View {
             Button(action: dismiss) {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(Color.black.opacity(0.7))
                     .frame(width: 18, height: 18)
-                    .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
-                    .overlay(Circle().stroke(Color.secondary.opacity(0.3), lineWidth: 0.5))
+                    .background(Circle().fill(Color.white.opacity(0.95)))
+                    .overlay(Circle().stroke(Color.black.opacity(0.14), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.12), radius: 1.5, y: 0.5)
+                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle(pressedOpacity: 0.6))
             .help(l10n.t("notify.dismiss"))
-            .padding(5)
+            .accessibilityLabel(l10n.t("notify.dismiss"))
+            .padding(4)
+            .opacity(model.hovered ? 1 : 0)
+            .allowsHitTesting(model.hovered)
+            .animation(.easeOut(duration: 0.15), value: model.hovered)
         }
         .frame(width: bannerSize.width, height: bannerSize.height)
     }
@@ -129,6 +155,7 @@ class TBBanner {
         model.title = title
         model.body = body
         model.startNext = startNext
+        model.hovered = false
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
@@ -198,6 +225,7 @@ class TBBanner {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isMovable = false
+        panel.isRestorable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 
         let frame = NSRect(origin: .zero, size: bannerSize)
@@ -205,6 +233,7 @@ class TBBanner {
         hover.autoresizingMask = [.width, .height]
         hover.onHover = { [weak self] over in
             guard let self = self else { return }
+            self.model.hovered = over
             if over {
                 self.scheduleHide(after: hoverDuration)
             } else {

@@ -1,4 +1,8 @@
+import AppKit
+import os
 import SwiftUI
+
+let appLog = Logger(subsystem: "com.imthnio.Worklifebalance", category: "app")
 
 private let digitFont = NSFont.monospacedDigitSystemFont(ofSize: 0, weight: .regular)
 private let titleAttributes: [NSAttributedString.Key: Any] = {
@@ -11,16 +15,17 @@ private let titleAttributes: [NSAttributedString.Key: Any] = {
     ]
 }()
 
+/// Menu bar only app: an AppKit entry point keeps the launch free of stray SwiftUI windows.
 @main
-struct TBApp: App {
-    @NSApplicationDelegateAdaptor(TBStatusItem.self) var appDelegate
-
-    init() {
-        TBStatusItem.shared = appDelegate
-    }
-
-    var body: some Scene {
-        Settings {}
+enum WorklifebalanceApp {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = TBStatusItem()
+        TBStatusItem.shared = delegate
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.mainMenu = TBStatusItem.makeMainMenu()
+        app.run()
     }
 }
 
@@ -35,6 +40,8 @@ class TBStatusItem: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var timer: TBTimer!
     private var termSignal: DispatchSourceSignal?
     private var localKeyMonitor: Any?
+    /// When the transient popover closed itself (e.g. a click on the status item)
+    private var popoverClosedAt: Date?
     static var shared: TBStatusItem!
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -88,11 +95,14 @@ class TBStatusItem: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverDidClose(_: Notification) {
+        popoverClosedAt = Date()
         NotificationCenter.default.post(name: .tbPopoverDidClose, object: nil)
     }
 
     func showPopover(_: AnyObject?) {
         if let button = statusBarItem?.button {
+            // Rebuild so the menu bar follows the language chosen in the settings
+            NSApp.mainMenu = TBStatusItem.makeMainMenu()
             NotificationCenter.default.post(name: .tbPopoverWillShow, object: nil)
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: NSRectEdge.minY)
@@ -171,8 +181,43 @@ class TBStatusItem: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc func togglePopover(_ sender: AnyObject?) {
         if popover.isShown {
             closePopover(sender)
+        } else if let closedAt = popoverClosedAt, Date().timeIntervalSince(closedAt) < 0.25 {
+            // The click that got us here already dismissed the transient popover; don't reopen it
+            popoverClosedAt = nil
         } else {
+            popoverClosedAt = nil
             showPopover(sender)
         }
+    }
+
+    /// Minimal main menu so text editing shortcuts and the app menu work while the panel is key.
+    static func makeMainMenu() -> NSMenu {
+        let l10n = L10n.shared
+        let mainMenu = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: l10n.t("menu.hide"),
+                        action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: l10n.t("quit"),
+                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: l10n.t("menu.edit"))
+        editMenu.addItem(withTitle: l10n.t("menu.undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: l10n.t("menu.redo"), action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: l10n.t("menu.cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: l10n.t("menu.copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: l10n.t("menu.paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: l10n.t("menu.selectAll"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+
+        return mainMenu
     }
 }

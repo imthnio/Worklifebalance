@@ -15,8 +15,10 @@ class LaunchAtLogin: ObservableObject {
                     try SMAppService.mainApp.unregister()
                 }
             } catch {
-                print("cannot change launch at login: \(error)")
+                appLog.error("Cannot change launch at login: \(error.localizedDescription, privacy: .public)")
             }
+            // Refresh the toggle even when the system rejected the change
+            objectWillChange.send()
         }
     }
 }

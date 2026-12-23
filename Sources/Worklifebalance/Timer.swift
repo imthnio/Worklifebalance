@@ -22,11 +22,20 @@ class TBTimer: ObservableObject {
     @Published private(set) var progress: Double = 1
     private var timer: DispatchSourceTimer?
 
+    /// Focus length clamped to the supported 1...120 minutes
+    var clampedWorkMinutes: Int {
+        min(max(workIntervalLength, 1), 120)
+    }
+
     private var clampedWorkSeconds: TimeInterval {
-        TimeInterval(min(max(workIntervalLength, 1), 120) * 60)
+        TimeInterval(clampedWorkMinutes * 60)
     }
 
     init() {
+        // Repair an out-of-range value left over from older versions or manual edits
+        if workIntervalLength != clampedWorkMinutes {
+            workIntervalLength = clampedWorkMinutes
+        }
         timerFormatter.unitsStyle = .positional
         timerFormatter.allowedUnits = [.minute, .second]
         timerFormatter.zeroFormattingBehavior = .pad
@@ -53,7 +62,7 @@ class TBTimer: ObservableObject {
               let host = url.host,
               scheme.caseInsensitiveCompare("worklifebalance") == .orderedSame
         else {
-            print("url handling error: cannot parse url")
+            appLog.error("URL handling error: cannot parse url")
             return
         }
         switch host.lowercased() {
@@ -64,7 +73,7 @@ class TBTimer: ObservableObject {
         case "reset":
             reset()
         default:
-            print("url handling error: unknown command \(host)")
+            appLog.error("URL handling error: unknown command \(host, privacy: .public)")
         }
     }
 

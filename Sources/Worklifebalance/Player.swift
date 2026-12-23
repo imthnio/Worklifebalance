@@ -50,7 +50,7 @@ class TBPlayer: ObservableObject {
         }
         let url = URL(fileURLWithPath: customAlertSoundPath)
         guard let sound = try? AVAudioPlayer(contentsOf: url) else {
-            print("cannot load alert sound: \(customAlertSoundPath)")
+            appLog.error("Cannot load alert sound: \(self.customAlertSoundPath, privacy: .public)")
             customAlertSoundUnavailable = true
             return
         }

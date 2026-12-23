@@ -2,17 +2,15 @@ import SwiftUI
 
 // MARK: - Styling
 
-let tomato = Color(red: 0.96, green: 0.33, blue: 0.27)
-private let startGreen = Color(red: 0.20, green: 0.78, blue: 0.35)
-private let pauseOrange = Color(red: 1.0, green: 0.62, blue: 0.04)
-
 private struct CircleButtonStyle: ButtonStyle {
     let tint: Color?
+    let labelColor: Color?
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundColor(tint ?? .primary)
-            .circleBackground(tint: tint)
+            .foregroundColor(isEnabled ? (labelColor ?? .primary) : Color.secondary.opacity(0.6))
+            .circleBackground(tint: isEnabled ? tint : nil)
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
     }
@@ -42,11 +40,7 @@ private extension View {
     }
 }
 
-private class HoverState: ObservableObject {
-    @Published var hovered = false
-}
-
-/// A menu-like row that highlights on hover, as in the system's menu bar extras
+/// A menu-like row that highlights on hover and press, as in the system's menu bar extras
 private struct MenuRow: View {
     let title: String
     var shortcut: String = ""
@@ -61,16 +55,13 @@ private struct MenuRow: View {
                 Text(shortcut).foregroundColor(.secondary)
             }
             .font(.system(size: 13))
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 12)
             .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hover.hovered ? Color.primary.opacity(0.1) : .clear)
-            )
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity)
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .onHover { hover.hovered = $0 }
+        .buttonStyle(RowButtonStyle(hovered: hover.isHovered))
+        .onHover { hover.isHovered = $0 }
     }
 }
 
@@ -93,8 +84,8 @@ private struct SettingsSection<Content: View>: View {
             }
             .padding(.horizontal, 10)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .fill(Theme.cardFill)
             )
             if let footer = footer {
                 Text(footer)
@@ -109,6 +100,7 @@ private struct SettingsSection<Content: View>: View {
 
 private struct SettingsRow<Trailing: View>: View {
     let title: String
+    var titleColor: Color = .primary
     var divider = true
     @ViewBuilder let trailing: Trailing
 
@@ -116,8 +108,9 @@ private struct SettingsRow<Trailing: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text(title)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .foregroundColor(titleColor)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 trailing
             }
@@ -132,17 +125,22 @@ private struct SettingsRow<Trailing: View>: View {
 
 private struct VolumeSlider: View {
     @Binding var volume: Double
+    let label: String
+    let resetHint: String
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "speaker.fill").foregroundColor(.secondary)
+        HStack(spacing: 6) {
+            Image(systemName: "speaker.fill")
             Slider(value: $volume, in: 0...2)
-                .gesture(TapGesture(count: 2).onEnded({
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
                     volume = 1.0
-                }))
-            Image(systemName: "speaker.wave.3.fill").foregroundColor(.secondary)
+                })
+                .help(resetHint)
+                .accessibilityLabel(label)
+            Image(systemName: "speaker.wave.3.fill")
         }
-        .font(.system(size: 9))
+        .font(.system(size: 11))
+        .foregroundColor(.secondary)
     }
 }
 
@@ -183,57 +181,60 @@ private struct SettingsPage: View {
     }
 
     private var timerSection: some View {
-        SettingsSection(title: l10n.t("tab.timer")) {
+        SettingsSection(title: l10n.t("timer.section")) {
             SettingsRow(title: l10n.t("timer.workLength")) {
                 TextField("", value: workLength, format: .number)
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 44)
+                    .accessibilityLabel(l10n.t("timer.workLength"))
                 Text(l10n.t("timer.minUnit")).foregroundColor(.secondary)
                 Stepper("", value: workLength, in: workLengthRange)
                     .labelsHidden()
+                    .accessibilityLabel(l10n.t("timer.workLength"))
             }
             SettingsRow(title: l10n.t("timer.autoRestart"), divider: false) {
                 Toggle("", isOn: $timer.autoRestart)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .accessibilityLabel(l10n.t("timer.autoRestart"))
             }
         }
     }
 
     private var alertSection: some View {
         let hasFile = !player.customAlertSoundPath.isEmpty
+        let unavailable = player.customAlertSoundUnavailable
         return SettingsSection(title: l10n.t("sounds.alertFile"),
-                               footer: player.customAlertSoundUnavailable
-                                   ? l10n.t("sounds.missing") : nil) {
+                               footer: unavailable ? l10n.t("sounds.missing") : nil) {
             SettingsRow(title: hasFile
                             ? URL(fileURLWithPath: player.customAlertSoundPath).lastPathComponent
                             : l10n.t("sounds.none"),
+                        titleColor: unavailable ? Theme.danger : .primary,
                         divider: hasFile) {
                 if hasFile {
-                    Button {
+                    IconButton(systemName: "play.fill", label: l10n.t("sounds.preview"),
+                               size: 24, iconSize: 11) {
                         player.playAlert()
-                    } label: {
-                        Image(systemName: "play.fill")
                     }
-                    .help(l10n.t("sounds.preview"))
-                    Button {
+                    .disabled(unavailable)
+                    .opacity(unavailable ? 0.35 : 1)
+                    IconButton(systemName: "trash", label: l10n.t("sounds.remove"),
+                               size: 24, iconSize: 12) {
                         player.customAlertSoundPath = ""
-                    } label: {
-                        Image(systemName: "trash")
                     }
-                    .help(l10n.t("sounds.remove"))
                 }
                 Button(l10n.t("sounds.choose")) {
                     player.chooseCustomAlertSound()
                 }
             }
-            .foregroundColor(player.customAlertSoundUnavailable ? .red : .primary)
             .help(player.customAlertSoundPath)
             if hasFile {
                 SettingsRow(title: l10n.t("sounds.volume"), divider: false) {
-                    VolumeSlider(volume: $player.customAlertVolume)
-                        .frame(width: 130)
+                    VolumeSlider(volume: $player.customAlertVolume,
+                                 label: l10n.t("sounds.volume"),
+                                 resetHint: l10n.t("sounds.volumeReset"))
+                        .frame(width: 140)
                 }
             }
         }
@@ -266,11 +267,13 @@ private struct SettingsPage: View {
                 }
                 .labelsHidden()
                 .fixedSize()
+                .accessibilityLabel(l10n.t("settings.language"))
             }
             SettingsRow(title: l10n.t("settings.showTimer")) {
                 Toggle("", isOn: $timer.showTimerInMenuBar)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .accessibilityLabel(l10n.t("settings.showTimer"))
                     .onChange(of: timer.showTimerInMenuBar) { _ in
                         timer.updateTimeLeft()
                     }
@@ -279,6 +282,7 @@ private struct SettingsPage: View {
                 Toggle("", isOn: $launchAtLogin.isEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .accessibilityLabel(l10n.t("settings.launchAtLogin"))
             }
         }
     }
@@ -293,10 +297,11 @@ private struct ProgressRing: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color.primary.opacity(0.08), lineWidth: 7)
+                .stroke(Theme.trackFill, lineWidth: 7)
+            // Like the Clock app, the ring empties clockwise from 12 o'clock
             Circle()
-                .trim(from: 0, to: progress)
-                .stroke(pauseOrange, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .trim(from: 1 - min(max(progress, 0), 1), to: 1)
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .opacity(active ? 1 : 0.4)
         }
@@ -308,6 +313,7 @@ private struct ProgressRing: View {
 private struct CircleButton: View {
     let title: String
     var tint: Color?
+    var labelColor: Color?
     var size: CGFloat = 64
     let action: () -> Void
 
@@ -321,7 +327,7 @@ private struct CircleButton: View {
                 .frame(width: size, height: size)
                 .contentShape(Circle())
         }
-        .buttonStyle(CircleButtonStyle(tint: tint))
+        .buttonStyle(CircleButtonStyle(tint: tint, labelColor: labelColor))
     }
 }
 
@@ -374,8 +380,14 @@ private struct MinutesField: NSViewRepresentable {
 
     func updateNSView(_ field: MinutesTextField, context: Context) {
         context.coordinator.parent = self
+        let text = "\(value)"
+        // Keep the field editor in sync when the value changes from the arrow buttons
         if Int(field.stringValue) != value, !(field.stringValue.isEmpty && value == 0) {
-            field.stringValue = "\(value)"
+            field.stringValue = text
+            if let editor = field.currentEditor() {
+                editor.string = text
+                editor.selectedRange = NSRange(location: 0, length: (text as NSString).length)
+            }
         }
     }
 
@@ -433,6 +445,33 @@ private class TimeEditState: ObservableObject {
     @Published var minutes = 25
 }
 
+/// Small chevron button used to step the focus length while editing
+private struct StepButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(hover.isHovered ? .primary : .secondary)
+                .frame(width: 20, height: 17)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(hover.isHovered ? Theme.hoverFill : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .onHover { hover.isHovered = $0 }
+        .animation(.easeOut(duration: Theme.Duration.hover), value: hover.isHovered)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
 private struct TimerPage: View {
     @ObservedObject var timer: TBTimer
     @ObservedObject private var l10n = L10n.shared
@@ -440,7 +479,7 @@ private struct TimerPage: View {
 
     private var displayTime: String {
         timer.state == .idle
-            ? timer.format(seconds: TimeInterval(timer.workIntervalLength * 60))
+            ? timer.format(seconds: TimeInterval(timer.clampedWorkMinutes * 60))
             : timer.timeLeftString
     }
 
@@ -459,7 +498,7 @@ private struct TimerPage: View {
     }
 
     private func beginEdit() {
-        edit.minutes = timer.workIntervalLength
+        edit.minutes = timer.clampedWorkMinutes
         withAnimation(.easeOut(duration: 0.15)) { edit.editing = true }
     }
 
@@ -491,11 +530,8 @@ private struct TimerPage: View {
                         .padding(.horizontal, 14)
                         .countdownTransition()
                         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: displayTime)
-                        .opacity(timer.state == .paused ? 0.45 : 1)
-                        .animation(timer.state == .paused
-                                   ? .easeInOut(duration: 0.9).repeatForever()
-                                   : .default,
-                                   value: timer.state == .paused)
+                        .opacity(timer.state == .paused ? 0.5 : 1)
+                        .animation(.easeInOut(duration: 0.2), value: timer.state)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2, perform: beginEdit)
                         .help(l10n.t("timer.editHint"))
@@ -532,16 +568,9 @@ private struct TimerPage: View {
     }
 
     private func stepButton(_ symbol: String, _ delta: Int) -> some View {
-        Button {
+        StepButton(symbol: symbol, label: l10n.t(delta > 0 ? "timer.increase" : "timer.decrease")) {
             edit.minutes = min(max(edit.minutes + delta, 1), 120)
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 18, height: 16)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundColor(.secondary)
     }
 
     @ViewBuilder
@@ -558,7 +587,11 @@ private struct TimerPage: View {
                 }
             }
         case .paused:
-            Text(l10n.t("paused"))
+            Label {
+                Text(l10n.t("paused"))
+            } icon: {
+                Image(systemName: "pause.fill")
+            }
         }
     }
 
@@ -571,12 +604,11 @@ private struct TimerPage: View {
     }
 
     private var controls: some View {
-        HStack {
+        HStack(spacing: 0) {
             CircleButton(title: l10n.t("stop")) {
                 timer.startStop()
             }
             .disabled(timer.state == .idle)
-            .opacity(timer.state == .idle ? 0.4 : 1)
             Spacer()
             if timer.state != .idle {
                 Button {
@@ -587,13 +619,15 @@ private struct TimerPage: View {
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
-                .buttonStyle(CircleButtonStyle(tint: nil))
+                .buttonStyle(CircleButtonStyle(tint: nil, labelColor: nil))
                 .help(l10n.t("reset"))
+                .accessibilityLabel(l10n.t("reset"))
                 .transition(.scale.combined(with: .opacity))
                 Spacer()
             }
             CircleButton(title: primaryTitle,
-                         tint: timer.state == .work ? pauseOrange : startGreen) {
+                         tint: timer.state == .work ? Theme.pauseTint : Theme.startTint,
+                         labelColor: timer.state == .work ? Theme.pauseLabel : Theme.startLabel) {
                 if timer.state == .idle {
                     timer.startStop()
                 } else {
@@ -603,7 +637,6 @@ private struct TimerPage: View {
             // Return belongs to the number field while editing
             .keyboardShortcut(edit.editing ? nil : .defaultAction)
         }
-        .padding(.horizontal, 6)
     }
 }
 
@@ -660,10 +693,7 @@ private struct StatsPage: View {
             monthSwitcher
             SettingsSection(title: l10n.t("stats.daily")) {
                 if !hasRecordedDay {
-                    Text(l10n.t("stats.none"))
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 8)
+                    emptyState
                 } else {
                     ForEach(Array(days.enumerated()), id: \.element) { index, day in
                         dayRow(day, longest: longest, divider: index < days.count - 1)
@@ -672,6 +702,20 @@ private struct StatsPage: View {
             }
         }
         .font(.system(size: 13))
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "chart.bar")
+                .font(.system(size: 20, weight: .regular))
+                .foregroundColor(.secondary.opacity(0.7))
+            Text(l10n.t("stats.none"))
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
     }
 
     private var summary: some View {
@@ -688,6 +732,7 @@ private struct StatsPage: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Text(formatDuration(value))
                 .font(.system(size: 18, weight: .semibold))
                 .monospacedDigit()
@@ -697,55 +742,67 @@ private struct StatsPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
+            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                .fill(Theme.cardFill)
         )
     }
 
     private var monthSwitcher: some View {
         HStack {
-            Button { shiftMonth(-1) } label: {
-                Image(systemName: "chevron.left").frame(width: 24, height: 22).contentShape(Rectangle())
+            IconButton(systemName: "chevron.left", label: l10n.t("stats.previousMonth"),
+                       size: 26, iconSize: 11) {
+                shiftMonth(-1)
             }
             Spacer()
             Text(formatted(ui.statsMonth, "yMMMM"))
                 .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer()
-            Button { shiftMonth(1) } label: {
-                Image(systemName: "chevron.right").frame(width: 24, height: 22).contentShape(Rectangle())
+            IconButton(systemName: "chevron.right", label: l10n.t("stats.nextMonth"),
+                       size: 26, iconSize: 11) {
+                shiftMonth(1)
             }
             .disabled(isCurrentMonth)
             .opacity(isCurrentMonth ? 0.3 : 1)
         }
-        .buttonStyle(.plain)
     }
 
     private func dayRow(_ day: Date, longest: Double, divider: Bool) -> some View {
         let seconds = stats.seconds(on: day)
         let minutes = displayedMinutes(for: seconds)
         let isToday = calendar.isDateInToday(day)
+        let hasFocus = minutes > 0
         return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(formatted(day, "MMMdEEE"))
-                    .fontWeight(isToday ? .semibold : .regular)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .frame(width: 86, alignment: .leading)
-                GeometryReader { geo in
-                    Capsule()
-                        .fill(pauseOrange.opacity(minutes > 0 ? 0.85 : 0))
-                        .frame(width: minutes > 0 ? max(geo.size.width * Double(minutes) / longest, 4) : 0, height: 6)
-                        .frame(maxHeight: .infinity, alignment: .center)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text(formatted(day, "MMMdEEE"))
+                        .fontWeight(isToday ? .semibold : .regular)
+                        .foregroundColor(hasFocus ? .primary : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 4)
+                    Text(hasFocus ? formatDuration(seconds, compact: true) : "—")
+                        .monospacedDigit()
+                        .foregroundColor(hasFocus ? .primary : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .frame(height: 14)
-                Text(minutes > 0 ? formatDuration(seconds, compact: true) : "—")
-                    .monospacedDigit()
-                    .foregroundColor(minutes > 0 ? .primary : .secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: 92, alignment: .trailing)
+                if hasFocus {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.trackFill)
+                            Capsule()
+                                .fill(Theme.accent)
+                                .frame(width: max(geo.size.width * Double(minutes) / longest, 6))
+                        }
+                    }
+                    .frame(height: 5)
+                    .padding(.bottom, 1)
+                }
             }
             .padding(.vertical, 6)
+            .accessibilityElement(children: .combine)
             if divider { Divider() }
         }
     }
@@ -768,6 +825,7 @@ struct TBPopoverView: View {
     @StateObject private var ui = PopoverUIState()
     @ObservedObject private var hotKeys = HotKeyCenter.shared
     @ObservedObject private var stats = TBStats.shared
+    @StateObject private var todayHover = HoverState()
 
     var body: some View {
         ZStack {
@@ -807,7 +865,7 @@ struct TBPopoverView: View {
         VStack(spacing: 10) {
             TimerPage(timer: timer)
                 .padding(.top, 18)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
             todayCard
                 .padding(.horizontal, 14)
                 .padding(.top, 4)
@@ -823,8 +881,8 @@ struct TBPopoverView: View {
                     NSApplication.shared.terminate(nil)
                 }
             }
-            .padding(.horizontal, 6)
-            .padding(.bottom, 6)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
         }
     }
 
@@ -835,7 +893,7 @@ struct TBPopoverView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "chart.bar.fill")
-                    .foregroundColor(pauseOrange)
+                    .foregroundColor(Theme.accent)
                 Text(l10n.t("stats.today"))
                 Spacer()
                 Text(formatDuration(stats.today))
@@ -848,13 +906,12 @@ struct TBPopoverView: View {
             .font(.system(size: 13))
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity)
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowButtonStyle(hovered: todayHover.isHovered, radius: Theme.Radius.card,
+                                    idleFill: Theme.cardFill, hoverFill: Theme.cardHoverFill))
+        .onHover { todayHover.isHovered = $0 }
     }
 
     private func subpage<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -863,16 +920,10 @@ struct TBPopoverView: View {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                 HStack {
-                    Button {
+                    IconButton(systemName: "chevron.left", label: l10n.t("back"),
+                               size: 26, iconSize: 13, shortcut: .cancelAction) {
                         go(to: .timer)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(width: 26, height: 26)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
                     Spacer()
                 }
             }
